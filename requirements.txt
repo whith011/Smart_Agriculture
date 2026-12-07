@@ -1,0 +1,5 @@
+# Full pipeline: ingest -> prepare -> train -> promote -> monitor (+ serving).
+-r requirements-serve.txt
+requests>=2.31
+scikit-learn>=1.4
+mlflow>=2.14

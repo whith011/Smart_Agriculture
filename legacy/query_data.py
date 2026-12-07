@@ -57,7 +57,6 @@ from langchain_community.llms.ollama import Ollama
 from get_embedding_function import get_embedding_function
 from colorama import init, Fore, Style
 
-
 # Initialize colorama
 init(autoreset=True)
 
@@ -71,6 +70,17 @@ Answer the question based only on the following context:
 
 Answer the question based on the above context: {question}
 """
+BOT_NAME = "PlowPal"
+
+
+def introduction():
+    intro_message = (
+        f"Hi, I'm {BOT_NAME}, your virtual repository for agriculture "
+        "and an intelligent interface for the DEMETER application. "
+        "I'm here to assist you with your queries and provide relevant information from the database."
+    )
+    print(intro_message)
+
 
 def query_rag(query_text: str):
     # Prepare the DB.
@@ -88,12 +98,14 @@ def query_rag(query_text: str):
     response_text = model.invoke(prompt)
 
     sources = [doc.metadata.get("id", None) for doc, _ in results]
-    formatted_response = f"{Fore.RED}Response: {response_text}\nSources: {sources}{Style.RESET_ALL}"
+    formatted_response = f"{Fore.RED}{BOT_NAME}: {response_text}\nSources: {sources}{Style.RESET_ALL}"
     print(formatted_response)
     return response_text
 
 
 def main():
+    # Display introduction message
+    introduction()
     while True:
         query_text = input(f"{Fore.GREEN}Enter your question (or type 'exit' to quit): {Style.RESET_ALL}")
         if query_text.lower() == 'exit':

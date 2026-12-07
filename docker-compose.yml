@@ -1,0 +1,27 @@
+# Local "production-like" stack.
+#   docker compose up --build            API on :8000
+#   docker compose --profile rag up      + Ollama for PlowPal (/ask)
+# MLflow UI runs on the host, next to the training runs it reads:
+#   mlflow ui --backend-store-uri sqlite:///mlflow.db   -> http://localhost:5000
+services:
+  api:
+    build:
+      context: .
+      args:
+        WITH_RAG: "${WITH_RAG:-0}"
+    ports: ["8000:8000"]
+    environment:
+      ADMIN_TOKEN: "${ADMIN_TOKEN:-}"
+    volumes:
+      - ./data/predictions:/app/data/predictions   # keep the prediction log on the host
+      - ./data/chroma:/app/data/chroma:ro           # PlowPal index (if built)
+    restart: unless-stopped
+
+  ollama:
+    profiles: ["rag"]
+    image: ollama/ollama:latest
+    ports: ["11434:11434"]
+    volumes: [ollama:/root/.ollama]
+
+volumes:
+  ollama:

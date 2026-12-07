@@ -1,7 +1,7 @@
 import requests
 import pandas as pd
 from sklearn.model_selection import train_test_split, RandomizedSearchCV
-from sklearn.metrics import classification_report, accuracy_score, mean_squared_error, r2_score
+from sklearn.metrics import classification_report, accuracy_score, mean_squared_error, r2_score, confusion_matrix
 import lightgbm as lgb
 from sklearn.preprocessing import LabelEncoder, StandardScaler
 import matplotlib.pyplot as plt
@@ -12,6 +12,7 @@ from fuzzywuzzy import process
 from sklearn.svm import SVR
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.tree import DecisionTreeRegressor
+import joblib
 
 import tensorflow as tf
 from tensorflow.keras.models import Sequential
@@ -21,12 +22,12 @@ import keras_tuner as kt
 from scikeras.wrappers import KerasRegressor
 
 
-
 # Calculate the average value for the corresponding months
 def calculate_monthly_average(rain_data, months):
     indices = [month_to_index[month] for month in months]
     values = [rain_data[i] for i in indices]
     return np.mean(values)
+
 
 def combine_monthly_data(df):
     # Combine the monthly and annual data into a list for each row
@@ -39,6 +40,26 @@ def combine_monthly_data(df):
                  'MAM', 'JJAS', 'OND'])
 
     return df
+
+    # Function to preprocess and predict using the trained model
+
+
+def predict_new_input(model, input_data):
+    # Ensure the input data has the same columns as the training data
+    input_df = pd.DataFrame([input_data])
+
+    # One-hot encode the input data
+    input_df = pd.get_dummies(input_df, columns=['Crop', 'State'])
+
+    # Align input data columns with training data columns
+    missing_cols = set(X.columns) - set(input_df.columns)
+    for col in missing_cols:
+        input_df[col] = 0
+    input_df = input_df[X.columns]
+
+    # Predict using the model
+    prediction = model.predict(input_df)
+    return prediction[0]
 
 
 def import_excel_to_dataframe(file_path):
@@ -116,10 +137,12 @@ def map_crops(df, mapping, label_column='Crop'):
     df[label_column] = df[label_column].map(mapping)
     return df
 
+
 def safe_eval(val):
     if isinstance(val, str):
         return eval(val)
     return val
+
 
 def main():
     lat, lng, address = get_current_location()
@@ -145,11 +168,9 @@ def main():
     print(df_Rain)
 
     classes = df_Recommendation['label'].unique()
-    # Print the unique classes
     print(classes)
 
     classes_Yield = df_Yield['Crop'].unique()
-    # Print the unique classes
     print(classes_Yield)
 
     crop_mapping = {
@@ -210,21 +231,18 @@ def main():
         'Moth': 'mothbeans'
     }
 
-    # Apply the crop mapping
     df_Yield = map_crops(df_Yield, crop_mapping)
     print("Mapped DataFrame:")
     print(df_Yield)
 
     df_Yield = df_Yield[df_Yield['Crop'].isin(classes)]
-
-    print("\nFiltered yeild:")
+    print("\nFiltered yield:")
     print(df_Yield)
 
     print(df_Yield['Season'].unique())
     print(df_Yield['Crop_Year'].unique())
     print(df_Yield['State'].unique())
 
-    # Define the mapping from seasons to months
     season_to_months = {
         'Kharif': ['June', 'July', 'August', 'September', 'October'],
         'Rabi': ['October', 'November', 'December', 'January', 'February', 'March'],
@@ -234,19 +252,11 @@ def main():
         'Whole Year': ['Annual']
     }
 
-    # Strip any extra spaces around the season names
     df_Yield['Season'] = df_Yield['Season'].str.strip()
-
-    # Add a new column with the corresponding months
     df_Yield['Months'] = df_Yield['Season'].map(season_to_months)
-
-    # Display the DataFrame to check the new column
     print(df_Yield.head())
 
-    # List the headings (column names)
     headings = df_Yield.columns.tolist()
-
-    # Print the headings
     print("DataFrame Headings:")
     for heading in headings:
         print(heading)
@@ -261,12 +271,11 @@ def main():
     print("Filtered Rain DataFrame:")
     print(df_Rain_filtered)
 
-    # Standardize columns
     df_Rain_filtered['SUBDIVISION'] = df_Rain_filtered['SUBDIVISION'].str.strip().str.lower()
-
     df_Yield['State'] = df_Yield['State'].str.strip().str.lower()
 
-    state_to_subdivision = {state: process.extractOne(state, df_Rain_filtered['SUBDIVISION'].unique())[0] for state in
+    state_to_subdivision = {state: process.extractOne(state, df_Rain_filtered['SUBDIVISION'].unique())[0] for state
+                            in
                             df_Yield['State'].unique()}
     df_Yield['Matched_Subdivision'] = df_Yield['State'].map(state_to_subdivision)
 
@@ -281,12 +290,9 @@ def main():
         print(heading)
 
     df_Yield = combine_monthly_data(df_Yield)
-
-    # Convert the strings to lists safely
     df_Yield['Rain_Monthly_Data'] = df_Yield['Rain_Monthly_Data'].apply(safe_eval)
     df_Yield['Months'] = df_Yield['Months'].apply(safe_eval)
 
-    # Dictionary to map months to their index
     month_to_index = {
         'January': 0, 'February': 1, 'March': 2, 'April': 3,
         'May': 4, 'June': 5, 'July': 6, 'August': 7,
@@ -298,22 +304,19 @@ def main():
         values = [rain_data[i] for i in indices]
         return np.mean(values)
 
-    df_Yield['Average_Rainfall'] = df_Yield.apply(lambda row: calculate_monthly_average(row['Rain_Monthly_Data'], row['Months']),
-                                      axis=1)
+    df_Yield['Average_Rainfall'] = df_Yield.apply(
+        lambda row: calculate_monthly_average(row['Rain_Monthly_Data'], row['Months']),
+        axis=1)
     df_Yield.to_csv('output.csv', index=False)
 
-    # Preprocess the data
-    X = df_Recommendation.drop('label', axis=1)  # Features
-    y = df_Recommendation['label']  # Target
+    X = df_Recommendation.drop('label', axis=1)
+    y = df_Recommendation['label']
 
-    # Encode the target variable if it's categorical
     label_encoder = LabelEncoder()
     y = label_encoder.fit_transform(y)
 
-    # Split the data into training and testing sets
     X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
 
-    # Define the parameter grid for hyperparameter tuning
     param_dist = {
         'num_leaves': [31, 50, 70],
         'learning_rate': [0.01, 0.05, 0.1],
@@ -325,7 +328,6 @@ def main():
         'verbosity': [-1]
     }
 
-    # Initialize the LightGBM model
     model = lgb.LGBMClassifier(
         boosting_type='gbdt',
         objective='multiclass',
@@ -334,7 +336,6 @@ def main():
         verbosity=-1
     )
 
-    # Use RandomizedSearchCV to find the best hyperparameters
     random_search = RandomizedSearchCV(estimator=model, param_distributions=param_dist, n_iter=20, cv=5, n_jobs=-1,
                                        verbose=2, random_state=42)
     random_search.fit(X_train, y_train)
@@ -342,13 +343,23 @@ def main():
     print("Best parameters found: ", random_search.best_params_)
     best_model = random_search.best_estimator_
 
-    # Predict using the best model
     y_pred = best_model.predict(X_test)
 
-    # Evaluate the model
     print("Accuracy:", accuracy_score(y_test, y_pred))
     print("Classification Report:")
     print(classification_report(y_test, y_pred, target_names=label_encoder.classes_))
+
+    # Generate the confusion matrix
+    cm = confusion_matrix(y_test, y_pred)
+
+    # Plot the confusion matrix
+    plt.figure(figsize=(10, 8))
+    sns.heatmap(cm, annot=True, fmt='d', cmap='Blues', xticklabels=label_encoder.classes_,
+                yticklabels=label_encoder.classes_)
+    plt.title('Confusion Matrix')
+    plt.xlabel('Predicted Labels')
+    plt.ylabel('True Labels')
+    plt.show()
 
     # Save the model and label encoder
     save_model_and_encoder(best_model, label_encoder)
@@ -381,16 +392,25 @@ def main():
     best_crop = predict_best_crop(best_model, label_encoder, input_params)
     print(f"The best crop to plant is: {best_crop}")
 
+    df_filtered = df_Yield
     # Filter `df_Yield` to only include rows where the "Crop" matches the predicted crop
-    df_filtered = df_Yield[df_Yield['Crop'] == best_crop]
-    df_filtered = df_Yield[df_Yield['State'] == "andhra pradesh"]
+    # df_filtered = df_Yield[df_Yield['Crop'] == best_crop]
+    # df_filtered = df_Yield[df_Yield['State'] == "andhra pradesh"]
     # Display the filtered DataFrame
     print("Filtered DataFrame:")
     print(df_filtered)
     df_filtered.to_csv('Filtered.csv', index=False)
 
     # Drop the specified columns
-    df_Input = df_filtered.drop(columns=['Production', 'YEAR', 'Months' ,'Rain_Monthly_Data','Season','State','Matched_Subdivision','SUBDIVISION','Crop_Year','Crop'])
+    df_Input = df_filtered.drop(
+        columns=['Production', 'YEAR', 'Months', 'Rain_Monthly_Data', 'Season', 'Matched_Subdivision', 'SUBDIVISION',
+                 'Crop_Year'])
+
+    df_Input = pd.get_dummies(df_Input, columns=['Crop', 'State'])
+
+    # Display the resulting DataFrame with one-hot encoded columns
+    print("DataFrame after One-Hot Encoding:")
+    print(df_Input)
 
     # Save the resulting DataFrame to a new CSV file
     output_file_path = 'filtered_crop_data.csv'
@@ -400,10 +420,13 @@ def main():
 
     df_Input = df_Input.dropna(subset=['Average_Rainfall'])
 
-
     # Separate features and target
     X = df_Input.drop(columns=['Yield'])
     y = df_Input['Yield']
+
+    # Print the feature headings
+    print("Features being used in the model:")
+    print(X.columns.tolist())
 
     correlation_matrix = df_Input.corr()
     target_variable = 'Yield'
@@ -414,14 +437,19 @@ def main():
 
     x_train, x_test, y_train, y_test = train_test_split(X, y, test_size=0.15, random_state=5)
 
-
     model = RandomForestRegressor(n_estimators=11)
     model.fit(x_train, y_train)
     rf_predict = model.predict(x_test)
     print(rf_predict)
-    print(model.score(x_test,y_test))
-    r1 = r2_score(y_test, rf_predict)
-    print("R2 score : ", r1)
+    print(model.score(x_test, y_test))
+    r = r2_score(y_test, rf_predict)
+    print("R2 score : ", r)
+
+    model_filename = 'Yield_Predictor.pkl'
+    with open(model_filename, 'wb') as file:
+        pickle.dump(model, file)
+
+    joblib.dump(model, 'YieldPredictor.joblib')
 
     # Creating the first KDE plot
     ax = sns.kdeplot(y_test, color="r", label="Actual value")
@@ -432,6 +460,42 @@ def main():
     # Displaying the plot
     plt.show()
 
+    Adjr2_1 = 1 - (1 - r) * (len(y_test) - 1) / (len(y_test) - x_test.shape[1] - 1)
+    print("Adj. R-Squared : {}".format(Adjr2_1))
 
+    # Convert y_test (which is a Pandas Series) to a DataFrame
+    y_test_df = y_test.reset_index(drop=True)
+
+    # Convert rf_predict (which is a NumPy array) to a DataFrame
+    rf_predict_df = pd.DataFrame(rf_predict, columns=['Predicted_Yield'])
+
+    # Combine the actual values and the predicted values into a single DataFrame
+    results_df = pd.concat([y_test_df, rf_predict_df], axis=1)
+
+    # Optionally, include the features from the test set for reference
+    x_test_reset = x_test.reset_index(drop=True)
+    results_df = pd.concat([x_test_reset, results_df], axis=1)
+
+    # Save the results to a CSV file
+    results_file_path = 'test_results_comparison.csv'
+    results_df.to_csv(results_file_path, index=False)
+
+    print(f"Test results saved to {results_file_path}")
+"""
+    new_input_data = {
+        'Area': float(input("Enter Average Rainfall: ")),
+        'Annual_Rainfall': float(input("Enter value for Annual Rainfall: ")),
+        'Fertilizer': float(input("Enter value for Pesticide: ")),
+        'Pesticide': float(input("Enter pesticide: ")),
+        'Average_Rainfall': float(input("Enter rainfall: ")),
+        'Crop': input("Enter crop: "),
+        'State': input("Enter value for state: "),
+    }
+
+    # Make prediction with the trained model
+    predicted_yield = predict_new_input(model, new_input_data)
+    print(f"Predicted Yield: {predicted_yield}")
+
+"""
 if __name__ == "__main__":
     main()

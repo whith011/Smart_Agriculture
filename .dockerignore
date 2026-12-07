@@ -1,0 +1,11 @@
+# Only code, config, the production model and the small serving tables go into the image.
+*
+!smart_agri/
+!config.yaml
+!requirements-serve.txt
+!requirements-rag.txt
+!models/production/
+!data/processed/latest.parquet
+!data/processed/weekly_prices.parquet
+!data/processed/county_profiles.parquet
+**/__pycache__

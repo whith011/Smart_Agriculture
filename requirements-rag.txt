@@ -1,0 +1,9 @@
+# Optional: PlowPal document Q&A (/ask). Needs Ollama running locally
+# (https://ollama.com; `ollama pull nomic-embed-text` and `ollama pull mistral`)
+# or AWS Bedrock credentials if config.yaml says rag.embeddings: bedrock.
+langchain-community>=0.3
+langchain-text-splitters>=0.3
+langchain-chroma>=0.2
+langchain-ollama>=0.2
+pypdf>=4
+# langchain-aws>=0.2   # uncomment for Bedrock embeddings

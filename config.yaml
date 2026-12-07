@@ -1,0 +1,161 @@
+# Smart Agriculture (Taiwan) – single source of truth for the pipeline.
+# Every step (ingest -> features -> train -> promote -> serve) reads this file,
+# so changing a crop, county or date here changes the whole system consistently.
+
+paths:
+  data_dir: data            # raw/ and processed/ live here (git-ignored)
+  models_dir: models        # candidates/ and production/ model bundles
+  documents_dir: data/documents   # PDFs for the PlowPal /ask chatbot
+  chroma_dir: data/chroma         # vector database built from those PDFs
+
+mlflow:
+  tracking_uri: sqlite:///mlflow.db     # local file DB; point at a server in production
+  artifact_location: mlartifacts        # or s3://bucket/path, gs://..., for a team server
+  experiment: taiwan-price-forecast
+  registered_model: taiwan-price-forecaster
+
+ingest:
+  start_date: "2012-01-01"   # MOA wholesale history is available from about 2012 (ROC 101)
+  end_date: null             # null = up to today
+  price_window_days: 365     # one API call per crop per window (API caps a call at 10,000 rows)
+  refresh_overlap_days: 21   # re-download the last few weeks on each run (late corrections)
+  pause_seconds: 1.0         # be polite to the public APIs
+
+# A representative farmland point per county. Weather (Open-Meteo) and soil
+# (ISRIC SoilGrids) are looked up at these coordinates. Points sit on the main
+# lowland farming area of each county rather than the administrative centre.
+counties:
+  yilan:     {name_zh: 宜蘭縣, name_en: Yilan County,     lat: 24.68, lon: 121.70}
+  taoyuan:   {name_zh: 桃園市, name_en: Taoyuan City,     lat: 24.90, lon: 121.15}
+  hsinchu:   {name_zh: 新竹縣, name_en: Hsinchu County,   lat: 24.80, lon: 121.10}
+  miaoli:    {name_zh: 苗栗縣, name_en: Miaoli County,    lat: 24.50, lon: 120.82}
+  taichung:  {name_zh: 臺中市, name_en: Taichung City,    lat: 24.25, lon: 120.70}
+  changhua:  {name_zh: 彰化縣, name_en: Changhua County,  lat: 23.96, lon: 120.50}
+  nantou:    {name_zh: 南投縣, name_en: Nantou County,    lat: 23.97, lon: 120.97}
+  yunlin:    {name_zh: 雲林縣, name_en: Yunlin County,    lat: 23.71, lon: 120.43}
+  chiayi:    {name_zh: 嘉義縣, name_en: Chiayi County,    lat: 23.46, lon: 120.33}
+  tainan:    {name_zh: 臺南市, name_en: Tainan City,      lat: 23.15, lon: 120.32}
+  kaohsiung: {name_zh: 高雄市, name_en: Kaohsiung City,   lat: 22.80, lon: 120.40}
+  pingtung:  {name_zh: 屏東縣, name_en: Pingtung County,  lat: 22.60, lon: 120.55}
+  hualien:   {name_zh: 花蓮縣, name_en: Hualien County,   lat: 23.65, lon: 121.42}
+  taitung:   {name_zh: 臺東縣, name_en: Taitung County,   lat: 23.10, lon: 121.20}
+
+# Crops modelled. moa_name must match the 作物名稱 used by the MOA wholesale
+# market feed exactly (variety included). producing_counties decides whose
+# weather is used as a supply signal for the price model.
+#
+# Suitability ranges are [absolute_min, optimal_min, optimal_max, absolute_max]
+# (FAO ECOCROP style). They are STARTER VALUES for a decision-support demo and
+# should be reviewed by an agronomist (e.g. TARI / district agricultural
+# research and extension stations) before anyone plants on the strength of them.
+#   season_months  : months the crop is in the field in Taiwan
+#   temp_c         : mean air temperature over season_months
+#   season_rain_mm : total rainfall over season_months
+#   ph             : topsoil pH (water)
+crops:
+  cabbage:
+    moa_name: 甘藍-初秋
+    name_en: Cabbage (early autumn type)
+    producing_counties: [yunlin, changhua]
+    season_months: [10, 11, 12, 1, 2, 3]
+    temp_c: [7, 15, 20, 27]
+    season_rain_mm: [150, 300, 900, 1500]
+    ph: [5.5, 6.0, 6.8, 7.5]
+  banana:
+    moa_name: 香蕉
+    name_en: Banana
+    producing_counties: [pingtung, kaohsiung]
+    season_months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    temp_c: [16, 22, 30, 35]
+    season_rain_mm: [900, 1500, 2500, 4500]
+    ph: [4.5, 5.5, 7.0, 8.0]
+  pineapple:
+    moa_name: 鳳梨-金鑽鳳梨
+    name_en: Pineapple (Tainung No.17)
+    producing_counties: [pingtung, tainan, chiayi]
+    season_months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    temp_c: [18, 22, 30, 35]
+    season_rain_mm: [600, 1000, 2500, 4000]
+    ph: [4.0, 4.5, 5.5, 6.5]
+  tomato:
+    moa_name: 番茄-牛番茄
+    name_en: Tomato (beefsteak)
+    producing_counties: [tainan, chiayi, kaohsiung]
+    season_months: [11, 12, 1, 2, 3, 4]
+    temp_c: [10, 18, 25, 32]
+    season_rain_mm: [100, 250, 800, 1500]
+    ph: [5.0, 5.5, 7.0, 8.0]
+  green_onion:
+    moa_name: 青蔥-粉蔥
+    name_en: Green onion
+    producing_counties: [yilan, yunlin]
+    season_months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    temp_c: [7, 13, 25, 32]
+    season_rain_mm: [500, 800, 2500, 4000]
+    ph: [5.5, 6.0, 7.0, 8.0]
+  guava:
+    moa_name: 番石榴-珍珠芭
+    name_en: Guava (Pearl)
+    producing_counties: [kaohsiung, changhua]
+    season_months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    temp_c: [15, 23, 30, 36]
+    season_rain_mm: [600, 1000, 2000, 4000]
+    ph: [4.5, 5.0, 7.0, 8.5]
+  papaya:
+    moa_name: 木瓜-網室紅肉
+    name_en: Papaya (net-house, red flesh)
+    producing_counties: [pingtung, kaohsiung]
+    season_months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    temp_c: [16, 22, 30, 36]
+    season_rain_mm: [800, 1500, 2500, 4000]
+    ph: [5.0, 5.5, 7.0, 8.0]
+  carrot:
+    moa_name: 胡蘿蔔-清洗
+    name_en: Carrot (washed)
+    producing_counties: [yunlin, tainan]
+    season_months: [10, 11, 12, 1, 2, 3]
+    temp_c: [5, 15, 22, 28]
+    season_rain_mm: [150, 300, 800, 1500]
+    ph: [5.0, 6.0, 7.0, 8.0]
+
+model:
+  horizon_weeks: 1           # forecast the average price N weeks ahead
+  val_start: "2023-01-01"    # train < val_start <= validation < test_start <= test
+  test_start: "2024-01-01"
+  quantiles: [0.1, 0.9]      # an 80% prediction interval
+  lightgbm:
+    objective: regression_l1
+    learning_rate: 0.03
+    num_leaves: 31
+    min_data_in_leaf: 40
+    feature_fraction: 0.8
+    bagging_fraction: 0.8
+    bagging_freq: 1
+    lambda_l2: 1.0
+    num_boost_round: 3000
+    early_stopping_rounds: 150
+    seed: 42
+
+promotion:
+  # A candidate goes to production only if it beats the naive forecast
+  # ("next week = this week") by at least min_skill, and is not worse than the
+  # current production model on the same test weeks by more than tolerance.
+  min_skill: 0.02
+  tolerance: 0.01
+
+monitoring:
+  recent_weeks: 12
+  psi_alert: 0.2
+
+rag:
+  bot_name: PlowPal
+  embeddings: ollama        # ollama | bedrock
+  ollama_embedding_model: nomic-embed-text
+  bedrock_embedding_model: amazon.titan-embed-text-v2:0
+  bedrock_region: eu-west-2
+  llm: ollama
+  ollama_llm_model: mistral
+  ollama_base_url: http://localhost:11434
+  chunk_size: 800
+  chunk_overlap: 80
+  top_k: 5
